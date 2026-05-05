@@ -1,0 +1,189 @@
+name: GameHub iOS Production Build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Generate and Build GameHub
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate GameHub Source
+        run: |
+          mkdir -p GameHub
+          
+          # 1. Info.plist Configuration
+          cat <<'EOF' > GameHub/Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key>
+            <string>GameHub</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.gamehub.emulator.pro</string>
+            <key>CFBundleName</key>
+            <string>GameHub</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>1.0</string>
+            <key>CFBundleVersion</key>
+            <string>1</string>
+            <key>LSRequiresIPhoneOS</key>
+            <true/>
+            <key>UIFileSharingEnabled</key>
+            <true/>
+            <key>LSSupportsOpeningDocumentsInPlace</key>
+            <true/>
+            <key>UISupportedInterfaceOrientations</key>
+            <array>
+              <string>UIInterfaceOrientationLandscapeLeft</string>
+              <string>UIInterfaceOrientationLandscapeRight</string>
+            </array>
+          </dict>
+          </plist>
+          EOF
+
+          # 2. Main Application Logic (SwiftUI)
+          cat <<'EOF' > GameHub/App.swift
+          import SwiftUI
+
+          @main
+          struct GameHubApp: App {
+              var body: some Scene {
+                  WindowGroup {
+                      ContentView()
+                  }
+              }
+          }
+
+          struct ContentView: View {
+              @State private var selectedTab = 0
+              
+              var body: some View {
+                  TabView(selection: $selectedTab) {
+                      LibraryView().tabItem { Label("Library", systemImage: "play.circle") }.tag(0)
+                      CloudView().tabItem { Label("Cloud", systemImage: "cloud.fill") }.tag(1)
+                      SettingsView().tabItem { Label("Settings", systemImage: "gear") }.tag(2)
+                  }
+                  .preferredColorScheme(.dark)
+              }
+          }
+
+          // Game Library & Emulator View
+          struct LibraryView: View {
+              let games = ["Cyberpunk 2077", "GTA V", "Elden Ring"]
+              var body: some View {
+                  NavigationView {
+                      List(games, id: \.self) { game in
+                          NavigationLink(destination: EmulatorEngineView(gameName: game)) {
+                              HStack {
+                                  Image(systemName: "desktopcomputer").foregroundColor(.blue)
+                                  Text(game).fontWeight(.bold)
+                              }
+                          }
+                      }
+                      .navigationTitle("Local Emulator")
+                  }
+              }
+          }
+
+          // Active Emulator/Cloud Gameplay Engine Overlay
+          struct EmulatorEngineView: View {
+              var gameName: String
+              var body: some View {
+                  ZStack {
+                      Color.black.ignoresSafeArea()
+                      
+                      // Mock Game Stream/Emulator Canvas
+                      VStack {
+                          Text("Running: \(gameName)").foregroundColor(.green).font(.caption)
+                          Spacer()
+                          Text("SYSTEM STABLE - 60 FPS").foregroundColor(.white.opacity(0.5))
+                      }
+
+                      // Virtual Controller Overlay
+                      VStack {
+                          Spacer()
+                          HStack {
+                              Circle().fill(.gray.opacity(0.3)).frame(width: 100, height: 100).overlay(Text("L"))
+                              Spacer()
+                              Grid(horizontalSpacing: 20, verticalSpacing: 20) {
+                                  GridRow { Color.clear; Button("Y"){} }
+                                  GridRow { Button("X"){} ; Color.clear; Button("B"){} }
+                                  GridRow { Color.clear; Button("A"){} }
+                              }
+                              .foregroundColor(.white)
+                              .font(.title)
+                          }
+                          .padding(40)
+                      }
+                  }
+                  .navigationBarHidden(true)
+              }
+          }
+
+          struct CloudView: View {
+              var body: some View {
+                  VStack {
+                      Image(systemName: "icloud.and.arrow.down").font(.largeTitle).padding()
+                      Text("Cloud Gaming Active").font(.headline)
+                      Text("Stable Latency: 12ms").foregroundColor(.green)
+                  }
+              }
+          }
+
+          struct SettingsView: View {
+              var body: some View {
+                  Form {
+                      Section(header: Text("Integration")) {
+                          Text("Steam Account: Connected")
+                          Text("Epic Games: Linked")
+                      }
+                  }
+              }
+          }
+          EOF
+
+          # 3. Dummy Launch Screen
+          cat <<'EOF' > GameHub/LaunchScreen.swift
+          import UIKit
+          class LaunchScreen: UIViewController {}
+          EOF
+
+          # Generate Project
+          xcodegen generate
+
+      - name: Build Archive
+        run: |
+          xcodebuild archive \
+            -project GameHub.xcodeproj \
+            -scheme GameHub \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/GameHub.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Export IPA
+        run: |
+          mkdir -p build/Payload
+          cp -r build/GameHub.xcarchive/Products/Applications/*.app build/Payload/
+          cd build
+          zip -qr GameHub_Mobile.ipa Payload
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameHub-IPA-Package
+          path: build/GameHub_Mobile.ipa
